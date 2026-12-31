@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="si">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>මව් ගස</title>
+<meta name="claude:search" content="A third-person 3D adventure with Sinhala text. Walk through a glowing night forest with floating people to find the Mom Tree, while avoiding demons, snakes, thorns, mud and rolling logs. Played with arrow keys, WASD or on-screen buttons.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Sinhala:wght@600;800&display=swap">
+<style>
+:root{box-sizing:border-box;color-scheme:dark;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+html,body{height:100%;margin:0}
+body{background:#0c1a33;color:#fff;font:600 16px 'Noto Sans Sinhala',system-ui,sans-serif;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;text-shadow:0 1px 4px #000}
+canvas{display:block}
+#hp{position:fixed;top:calc(12px + env(safe-area-inset-top,0px));left:16px;font-size:22px}
+#say{position:fixed;top:calc(52px + env(safe-area-inset-top,0px));left:16px;right:16px;text-align:center;color:#bff6ff}
+#pad{position:fixed;left:0;right:0;bottom:calc(14px + env(safe-area-inset-bottom,0px));display:flex;justify-content:center;gap:10px}
+button{font:800 20px 'Noto Sans Sinhala',system-ui,sans-serif;min-width:64px;height:60px;border-radius:30px;border:1px solid #bff6ff88;background:#0c1a33aa;color:#fff}
+#menu{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#0c1a33dd;text-align:center;padding:20px}
+#menu[hidden]{display:none}
+h1{margin:0;font-size:52px}
+p{margin:0;max-width:34ch;line-height:1.7}
+#play{padding:0 30px;background:#7ef0c9;color:#0c1a33;text-shadow:none}
+</style>
+</head>
+<body>
+<div id="hp"></div><div id="say"></div>
+<div id="pad"><button data-k="a" aria-label="වමට">◀</button><button data-k="w" aria-label="ඉස්සරහට">▲</button><button data-k="s" aria-label="පස්සට">▼</button><button data-k="d" aria-label="දකුණට">▶</button><button data-k=" ">එළිය</button></div>
+<div id="menu">
+  <h1 id="title">මව් ගස</h1>
+  <p id="msg">මේ අමුතු ලෝකේ මහා ගස් තුනක් තියෙනවා. ඇත්ත මව් ගස එකයි. පාවෙන මිනිස්සු ළඟට ගිහින් පාර අහන්න. යක්කු ආවම "එළිය" (Space) ගහලා එළවන්න. සර්පයෝ, කටු, මඩ, පෙරළෙන කොටන් පරිස්සමින්.<br>ඇවිදින්න: ඊතල යතුරු හෝ WASD.</p>
+  <button id="play">ගමන පටන් ගන්න</button>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id),T=THREE,R=(a,b)=>a+Math.random()*(b-a);
+const scene=new T.Scene();scene.background=new T.Color(0x122748);scene.fog=new T.Fog(0x122748,25,130);
+const cam=new T.PerspectiveCamera(65,1,.1,300);
+const rn=new T.WebGLRenderer({antialias:true});rn.setPixelRatio(Math.min(devicePixelRatio,2));
+rn.shadowMap.enabled=true;rn.shadowMap.type=T.PCFSoftShadowMap;rn.toneMapping=T.ACESFilmicToneMapping;rn.toneMappingExposure=1.35;document.body.prepend(rn.domElement);
+function resize(){rn.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()}
+addEventListener('resize',resize);resize();
+scene.add(new T.HemisphereLight(0x9fc4ff,0x1c3b2a,.75));
+const moon=new T.DirectionalLight(0xcfe0ff,.8);moon.castShadow=true;moon.shadow.mapSize.set(1024,1024);
+Object.assign(moon.shadow.camera,{left:-25,right:25,top:25,bottom:-25,far:80});scene.add(moon,moon.target);
+
+const sph=(r)=>new T.SphereGeometry(r,12,9),cyl=(a,b,h)=>new T.CylinderGeometry(a,b,h,10);
+function tex(base,cols,n,w,h,rx,ry){const c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d');x.fillStyle=base;x.fillRect(0,0,256,256);for(let i=0;i<n;i++){x.fillStyle=cols[i%cols.length];x.fillRect(Math.random()*256,Math.random()*256,w,h)}const t=new T.CanvasTexture(c);t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(rx,ry);return t}
+const bark=tex('#c9b8a8',['#6e5a4c','#94806f','#efe2d0'],700,4,34,3,2);
+function rough(r){const g=new T.IcosahedronGeometry(r,3),p=g.attributes.position,v=new T.Vector3();for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i);const k=1+.16*Math.sin(v.x*7/r)*Math.sin(v.y*9/r)+.1*Math.sin(v.z*13/r+v.x*5/r);p.setXYZ(i,v.x*k,v.y*k,v.z*k)}g.computeVertexNormals();return g}
+function part(g,geo,color,x=0,y=0,z=0,glow=0){const m=new T.Mesh(geo,new T.MeshStandardMaterial({color,roughness:.85,emissive:color,emissiveIntensity:glow,map:color===0x6b4a3a||color===0x4b3428?bark:null}));m.receiveShadow=true;m.position.set(x,y,z);m.castShadow=true;g.add(m);return m}
+function group(x=0,z=0){const g=new T.Group();g.position.set(x,0,z);scene.add(g);return g}
+const floor=new T.Mesh(new T.CircleGeometry(150,64),new T.MeshStandardMaterial({map:tex('#2f6a4a',['#1f4a35','#468a58','#5a4a30','#6fa862'],5000,2,4,40,40),roughness:1}));floor.rotation.x=-Math.PI/2;floor.receiveShadow=true;scene.add(floor);
+
+function person(color,skin,glow){const g=group();part(g,cyl(.28,.45,1),color,0,1,0,glow);part(g,sph(.3),skin,0,1.82,0,glow);
+  part(g,sph(.32),0x14100e,0,1.93,-.07);for(const x of[-.11,.11])part(g,sph(.04),0x111111,x,1.85,.28);part(g,cyl(.46,.4,.55),0x3a4f7a,0,.6,0);
+  g.legs=[-.17,.17].map(x=>part(g,cyl(.11,.09,.6),skin,x,.3,0,glow));
+  for(const x of[-.45,.45])part(g,cyl(.08,.07,.8),skin,x,1.05,0,glow).rotation.z=x>0?.35:-.35;return g}
+const me=person(0xf2f2ea,0xb9794f,0);
+const lamp=new T.PointLight(0xffe29a,.7,12);lamp.position.y=2.4;me.add(lamp);
+
+const spots=[[-65,-60],[0,-95],[65,-60]];
+const trees=spots.map(([x,z])=>{const g=group(x,z);part(g,cyl(2,3.6,18),0x6b4a3a,0,9,0);
+  for(let i=0;i<11;i++){const a=i*.6,r=i?6:0;part(g,rough(R(4,5.5)),0x3fd6a8,Math.cos(a)*r,R(17,22),Math.sin(a)*r,.45)}
+  for(let i=0;i<6;i++){const a=i*1.05;const k=part(g,cyl(.2,.9,7),0x6b4a3a,Math.cos(a)*4,.5,Math.sin(a)*4);k.rotation.set(Math.sin(a)*1.3,0,-Math.cos(a)*1.3)}
+  return g});
+
+const floaters=[[0,0],[-22,-28],[24,-30],[-40,-52],[8,-58],[42,-50]].map(([x,z],i)=>{const g=person([0xffb3d9,0xffe08a,0xa9c8ff][i%3],0xe8d0ff,.5);g.position.set(x+4,2,z);return g});
+
+const rocks=[],thorns=[],muds=[],logs=[],yak=[],snakes=[],flies=[];
+const far=(x,z)=>Math.hypot(x,z-18)>12&&spots.every(s=>Math.hypot(x-s[0],z-s[1])>11);
+function scatter(n,make){for(let i=0;i<n;){const x=R(-80,80),z=R(-100,15);if(far(x,z)){make(x,z);i++}}}
+scatter(70,(x,z)=>{const g=group(x,z),h=R(3,7);part(g,cyl(.3,.45,h),0x4b3428,0,h/2,0);part(g,rough(R(1.3,2.2)),[0x2f8f6b,0x7a5fc0,0x2e7aa8][rocks.length%3],0,h+.8,0,.2);rocks.push({g,r:.7})});
+scatter(30,(x,z)=>{const g=group(x,z),r=R(.7,1.5);part(g,rough(r),0x76808f,0,r*.5,0);rocks.push({g,r})});
+scatter(30,(x,z)=>{const g=group(x,z);for(let i=0;i<14;i++){const c=part(g,new T.ConeGeometry(.13,R(.7,1.3),5),0xc2486b,R(-1,1),.4,R(-1,1),.25);c.rotation.set(R(-.6,.6),0,R(-.6,.6))}thorns.push(g)});
+scatter(14,(x,z)=>{const g=group(x,z);part(g,cyl(2.8,2.8,.06),0x4a3320,0,.04,0).castShadow=false;muds.push(g)});
+scatter(7,(x,z)=>{const g=group(x,z);part(g,cyl(.7,.7,4),0x8a5a2b,0,.7,0).rotation.x=Math.PI/2;g.x0=x;logs.push(g)});
+for(let i=0;i<120;i++){const f=part(scene,sph(.07),0xfff3a0,R(-70,70),R(1,8),R(-100,20),1);f.castShadow=false;flies.push(f)}
+
+const blade=new T.ConeGeometry(.07,.7,3);blade.translate(0,.35,0);
+const grass=new T.InstancedMesh(blade,new T.MeshStandardMaterial({color:0x58a866,roughness:1}),7000),o=new T.Object3D();
+for(let i=0;i<7000;i++){o.position.set(R(-85,85),0,R(-105,35));o.rotation.set(R(-.35,.35),R(0,6),R(-.35,.35));o.scale.setScalar(R(.5,1.3));o.updateMatrix();grass.setMatrixAt(i,o.matrix)}
+grass.receiveShadow=true;scene.add(grass);
+const stars=[];for(let i=0;i<700;i++){const a=R(0,6.28),b=R(.03,1.4);stars.push(Math.cos(a)*Math.cos(b)*170,Math.sin(b)*170,Math.sin(a)*Math.cos(b)*170)}
+const sg=new T.BufferGeometry();sg.setAttribute('position',new T.Float32BufferAttribute(stars,3));scene.add(new T.Points(sg,new T.PointsMaterial({size:1.6,sizeAttenuation:false,fog:false})));
+const orb=new T.Mesh(sph(7),new T.MeshBasicMaterial({color:0xf4f1dc,fog:false}));orb.position.set(50,45,-150);scene.add(orb);
+
+function demon(){const g=person(0x7a1020,0xd8442b,.25);
+  for(const x of[-.2,.2]){part(g,new T.ConeGeometry(.09,.45,6),0xf4e3c1,x,2.2,0);part(g,sph(.07),0xffee33,x*.6,1.88,.27,1)}g.scale.setScalar(1.25);return g}
+for(let i=0;i<6;i++){const g=demon();yak.push(g)}
+function snake(x,z){const seg=[...Array(12)].map((_,i)=>{const s=part(scene,sph(i?.34-i*.018:.45),i%2?0xb8d63a:0x3d6b1f,x,.35,z+i*.45,.15);return s});
+  for(const e of[-.18,.18])part(seg[0],sph(.08),0xff2222,e,.2,-.35,1);snakes.push({seg,x,z})}
+
+let mom,hp,h,playing=false,hurt=0,power=0,keys={};
+function setHp(){$('hp').textContent='❤'.repeat(hp)+'♡'.repeat(5-hp)}
+function start(){
+  mom=Math.random()*3|0;hp=5;h=0;hurt=2;power=-5;keys={};me.position.set(0,0,18);setHp();
+  yak.forEach(y=>y.position.set(R(-60,60),0,R(-90,-30)));
+  snakes.forEach(s=>s.seg.forEach(m=>scene.remove(m)));snakes.length=0;
+  spots.forEach(([x,z],i)=>{if(i===mom)return;for(const k of[.55,.82,.9])snake(x*k+R(-4,4),18+(z-18)*k)});
+  $('menu').hidden=true;playing=true;
+}
+function end(win){playing=false;$('title').textContent=win?'මව් ගස හම්බුණා!':'ගමන නැවතුණා';
+  $('msg').textContent=win?'ඔයා යක්කුයි සර්පයොයි පහු කරලා මව් ගස ළඟට ආවා. ගේම් එක ඉවරයි.':'ඔයාගේ හදවත් ඉවරයි. ආයෙත් උත්සාහ කරන්න.';
+  $('play').textContent='ආයෙත් යමු';$('menu').hidden=false;$('say').textContent=''}
+function damage(){if(hurt>0)return;hurt=1.5;hp--;setHp();if(!hp)end(false)}
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+
+const map={arrowup:'w',arrowdown:'s',arrowleft:'a',arrowright:'d'};
+const key=(e,v)=>{const k=e.key.toLowerCase();keys[map[k]||k]=v;if(playing&&(map[k]||k===' '))e.preventDefault()};
+addEventListener('keydown',e=>key(e,true));addEventListener('keyup',e=>key(e,false));
+document.querySelectorAll('#pad button').forEach(b=>{const set=v=>()=>keys[b.dataset.k]=v;b.onpointerdown=set(true);b.onpointerup=b.onpointerleave=b.onpointercancel=set(false)});
+$('play').onclick=()=>{start();$('play').blur()};
+
+const clock=new T.Clock();let t=0;
+(function loop(){
+  requestAnimationFrame(loop);const dt=Math.min(clock.getDelta(),.05);t+=dt;
+  const p=me.position;
+  floaters.forEach((f,i)=>{f.position.y=1.8+Math.sin(t*1.5+i)*.6;f.rotation.y=t*.3+i});
+  flies.forEach((f,i)=>f.position.y+=Math.sin(t*2+i)*.006);
+  if(playing){
+    hurt-=dt;power-=dt;
+    h+=((keys.a?1:0)-(keys.d?1:0))*2.2*dt;
+    let v=(keys.w?9:0)-(keys.s?5:0);
+    if(muds.some(m=>dist(m.position,p)<2.8))v*=.35;
+    p.x-=Math.sin(h)*v*dt;p.z-=Math.cos(h)*v*dt;me.rotation.y=h+Math.PI;
+    me.legs.forEach((l,i)=>l.rotation.x=v?Math.sin(t*12+i*Math.PI)*.7:0);
+    me.visible=hurt<=0||Math.sin(t*30)>0;
+    const solid=[...rocks.map(o=>[o.g.position,o.r+.4]),...trees.map(g=>[g.position,3.8])];
+    for(const [q,r] of solid){const d=dist(p,q);if(d<r&&d>0){p.x=q.x+(p.x-q.x)/d*r;p.z=q.z+(p.z-q.z)/d*r}}
+    const out=Math.hypot(p.x,p.z);if(out>120){p.x*=120/out;p.z*=120/out}
+    if(thorns.some(g=>dist(g.position,p)<1.3))damage();
+    logs.forEach((g,i)=>{g.position.x=g.x0+Math.sin(t*.9+i)*9;g.children[0].rotation.y=t*3;if(Math.abs(g.position.x-p.x)<.9&&Math.abs(g.position.z-p.z)<2.2)damage()});
+    if(keys[' ']&&power<-4)power=.6;
+    lamp.intensity=power>0?5:.7;lamp.distance=power>0?30:12;
+    yak.forEach((y,i)=>{const d=dist(y.position,p)||1,dx=(p.x-y.position.x)/d,dz=(p.z-y.position.z)/d;
+      let s=d<22?5.2:1.5;
+      if(power>0&&d<14){y.position.x-=dx*14;y.position.z-=dz*14}
+      else if(d<22){y.position.x+=dx*s*dt;y.position.z+=dz*s*dt}
+      else{y.position.x+=Math.sin(t*.5+i*2)*s*dt;y.position.z+=Math.cos(t*.4+i)*s*dt}
+      y.rotation.y=Math.atan2(dx,dz);y.position.y=Math.abs(Math.sin(t*6+i))*.3;if(d<1.2)damage()});
+    snakes.forEach((s,i)=>{const head=s.seg[0].position,near=Math.hypot(p.x-s.x,p.z-s.z)<11;
+      const tx=near?p.x:s.x+Math.cos(t+i)*4,tz=near?p.z:s.z+Math.sin(t+i)*4;
+      const d=Math.hypot(tx-head.x,tz-head.z);if(d>.2){head.x+=(tx-head.x)/d*4*dt;head.z+=(tz-head.z)/d*4*dt;s.seg[0].rotation.y=Math.atan2(head.x-tx,head.z-tz)}
+      for(let j=1;j<s.seg.length;j++){const a=s.seg[j-1].position,b=s.seg[j].position,l=dist(a,b);if(l>.45){b.x=a.x+(b.x-a.x)/l*.45;b.z=a.z+(b.z-a.z)/l*.45}}
+      if(dist(head,p)<.9)damage()});
+    const goal=trees[mom].position;
+    if(dist(goal,p)<6)end(true);
+    else{
+      let msg='';
+      if(floaters.some(f=>dist(f.position,p)<6)){
+        let a=Math.atan2(p.x-goal.x,p.z-goal.z)-h;a=Math.atan2(Math.sin(a),Math.cos(a));
+        const dir=Math.abs(a)<.5?'කෙළින්ම ඉස්සරහට':Math.abs(a)>2.4?'පිටිපස්සට':a>0?'වමට':'දකුණට';
+        msg='පාවෙන මිනිහා: "මව් ගස තියෙන්නේ '+dir+'. මීටර් '+Math.round(dist(goal,p))+'ක් විතර."';
+      }else if(trees.some((g,i)=>i!==mom&&dist(g.position,p)<14))msg='මේක මව් ගස නෙවෙයි! සර්පයොන්ගෙන් පරිස්සම් වෙන්න.';
+      if($('say').textContent!==msg&&playing)$('say').textContent=msg;
+    }
+  }
+  cam.position.set(p.x+Math.sin(h)*8,5,p.z+Math.cos(h)*8);cam.lookAt(p.x,2,p.z);
+  moon.position.set(p.x+10,25,p.z+8);moon.target.position.copy(p);
+  rn.render(scene,cam);
+})();
+me.position.set(0,0,18);
+</script>
+</body>
+</html>
